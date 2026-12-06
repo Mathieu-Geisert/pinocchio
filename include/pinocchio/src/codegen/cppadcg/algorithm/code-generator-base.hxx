@@ -84,6 +84,14 @@ namespace pinocchio
       cgen_ptr->setCreateJacobian(build_jacobian);
       libcgen_ptr = std::unique_ptr<CppAD::cg::ModelLibraryCSourceGen<Scalar>>(
         new CppAD::cg::ModelLibraryCSourceGen<Scalar>(*cgen_ptr));
+      if (build_batch && build_forward)
+      {
+        const std::string batch_source =
+          internal::generateForwardZeroBatchSource<Scalar>(ad_fun, function_name);
+        if (!batch_source.empty())
+          libcgen_ptr->addCustomFunctionSource(
+            function_name + "_forward_zero_batch.c", batch_source);
+      }
 
       dynamicLibManager_ptr = std::unique_ptr<CppAD::cg::DynamicModelLibraryProcessor<Scalar>>(
         new CppAD::cg::DynamicModelLibraryProcessor<Scalar>(*libcgen_ptr, library_name));
@@ -180,6 +188,109 @@ namespace pinocchio
       if (build_forward && generatedFun_ptr->getAtomicFunctionNames().empty())
         forward_zero_fun = reinterpret_cast<ForwardZeroFunction>(dynamicLib_ptr->loadFunction(
           function_name + "_" + CppAD::cg::ModelCSourceGen<Scalar>::FUNCTION_FORWAD_ZERO, false));
+
+      forward_zero_batch_fun = nullptr;
+      batch_width = 0;
+      if (build_batch)
+      {
+        typedef int (*BatchWidthFunction)();
+        const BatchWidthFunction width_fun = reinterpret_cast<BatchWidthFunction>(
+          dynamicLib_ptr->loadFunction(function_name + "_forward_zero_batch_width", false));
+        if (width_fun)
+        {
+          forward_zero_batch_fun = reinterpret_cast<ForwardZeroBatchFunction>(
+            dynamicLib_ptr->loadFunction(function_name + "_forward_zero_batch", true));
+          batch_width = width_fun();
+        }
+      }
+    }
+
+    ///
+    /// \brief Also generates a batched version of the function, which evaluates several
+    ///        samples at once with SIMD instructions (see evalFunctionBatch). Must be called
+    ///        before initLib.
+    ///
+    void setBuildBatch(const bool value)
+    {
+      build_batch = value;
+    }
+
+    ///
+    /// \brief Number of samples evaluated at once by the batched function (the number of
+    ///        Scalar in a SIMD register of the compile target), or 0 if the library has no
+    ///        batched function.
+    ///
+    Eigen::Index getBatchWidth() const
+    {
+      return batch_width;
+    }
+
+    ///
+    /// \brief Evaluates the batched function on n_blocks blocks of getBatchWidth() samples,
+    ///        with no copy.
+    ///
+    /// In a block, input i of the sample l (0 <= l < getBatchWidth()) is in[i * W + l] and
+    /// output i of the sample l is written to out[i * W + l], with W = getBatchWidth(). Block
+    /// b starts at in + b * W * getInputDimension() and out + b * W * getOutputDimension().
+    ///
+    void evalForwardZeroBatch(const Scalar * in, Scalar * out, const std::size_t n_blocks)
+    {
+      assert(forward_zero_batch_fun && "the library has no batched function");
+      forward_zero_batch_fun(in, out, static_cast<unsigned long>(n_blocks));
+    }
+
+    ///
+    /// \brief Evaluates the function on each column of X and writes the outputs to the
+    ///        columns of Y, using the batched function when the library has one.
+    ///
+    /// \param[in] X Inputs, one sample per column (getInputDimension() rows).
+    /// \param[out] Y Outputs, one sample per column (getOutputDimension() rows, as many
+    ///            columns as X).
+    ///
+    template<typename InputMatrix, typename OutputMatrix>
+    void evalFunctionBatch(
+      const Eigen::MatrixBase<InputMatrix> & X, const Eigen::MatrixBase<OutputMatrix> & Y)
+    {
+      assert(build_forward);
+      assert(X.rows() == getInputDimension());
+      assert(Y.rows() == getOutputDimension() && Y.cols() == X.cols());
+      OutputMatrix & Y_ = PINOCCHIO_EIGEN_CONST_CAST(OutputMatrix, Y);
+      const Eigen::Index n_samples = X.cols();
+      if (n_samples == 0)
+        return;
+      const Eigen::Index nx = getInputDimension(), ny = getOutputDimension();
+
+      if (!forward_zero_batch_fun)
+      {
+        for (Eigen::Index s = 0; s < n_samples; ++s)
+        {
+          batch_in = X.col(s);
+          evalForwardZero(batch_in.data(), y.data());
+          Y_.col(s) = y;
+        }
+        return;
+      }
+
+      const Eigen::Index W = batch_width;
+      const Eigen::Index n_blocks = (n_samples + W - 1) / W;
+      batch_in.resize(n_blocks * W * nx);
+      batch_out.resize(n_blocks * W * ny);
+      for (Eigen::Index s = 0; s < n_blocks * W; ++s)
+      {
+        // the last block is padded with copies of the last sample
+        const Eigen::Index src = std::min(s, n_samples - 1);
+        Scalar * block = batch_in.data() + (s / W) * W * nx + (s % W);
+        for (Eigen::Index i = 0; i < nx; ++i)
+          block[i * W] = X(i, src);
+      }
+      forward_zero_batch_fun(
+        batch_in.data(), batch_out.data(), static_cast<unsigned long>(n_blocks));
+      for (Eigen::Index s = 0; s < n_samples; ++s)
+      {
+        const Scalar * block = batch_out.data() + (s / W) * W * ny + (s % W);
+        for (Eigen::Index i = 0; i < ny; ++i)
+          Y_(i, s) = block[i * W];
+      }
     }
 
     template<typename Vector>
@@ -217,6 +328,8 @@ namespace pinocchio
   protected:
     /// \brief Signature of the zero-order forward function generated by CppADCodeGen.
     typedef void (*ForwardZeroFunction)(const Scalar * const *, Scalar * const *, ::LangCAtomicFun);
+    /// \brief Signature of the batched function (see internal::generateForwardZeroBatchSource).
+    typedef void (*ForwardZeroBatchFunction)(const Scalar *, Scalar *, unsigned long);
 
     /// \brief Evaluates the generated function on the contiguous input x (of size
     ///        getInputDimension()) and writes the getOutputDimension() outputs to out.
@@ -248,6 +361,9 @@ namespace pinocchio
     /// \brief Options to build or not the Jacobian of he function
     bool build_jacobian;
 
+    /// \brief Options to build or not the batched version of the function
+    bool build_batch = false;
+
     ADVectorXs ad_X, ad_Y;
     ADFun ad_fun;
 
@@ -263,6 +379,10 @@ namespace pinocchio
     std::unique_ptr<CppAD::cg::DynamicLib<Scalar>> dynamicLib_ptr;
     std::unique_ptr<CppAD::cg::GenericModel<Scalar>> generatedFun_ptr;
     ForwardZeroFunction forward_zero_fun = nullptr;
+    ForwardZeroBatchFunction forward_zero_batch_fun = nullptr;
+    Eigen::Index batch_width = 0;
+    /// \brief Interleaved input and output buffers of evalFunctionBatch
+    VectorXs batch_in, batch_out;
 
   }; // struct CodeGenBase
 
