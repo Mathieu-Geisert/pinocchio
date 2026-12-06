@@ -39,6 +39,7 @@
 // IWYU pragma: begin_exports
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-batch.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-hoisted.hxx"
+#include "pinocchio/src/codegen/cppadcg/algorithm/round-model-constants.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-algo.hxx"
 // IWYU pragma: end_exports
