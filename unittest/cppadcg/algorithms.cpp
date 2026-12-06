@@ -3,11 +3,15 @@
 //
 
 #include "pinocchio/codegen/cppadcg.hpp"
+#include "pinocchio/codegen/cppadcg-algo.hpp"
 
 #include "pinocchio/multibody.hpp"
 #include "pinocchio/multibody/sample-models.hpp"
 
+#include "pinocchio/algorithm/aba.hpp"
+#include "pinocchio/algorithm/aba-derivatives.hpp"
 #include "pinocchio/algorithm/crba.hpp"
+#include "pinocchio/algorithm/joint-configuration.hpp"
 #include "pinocchio/algorithm/rnea.hpp"
 
 #include <iostream>
@@ -15,7 +19,84 @@
 #include <boost/test/unit_test.hpp>
 #include <boost/utility/binary.hpp>
 
+namespace
+{
+  // Code generator without the Jacobian, which is not tested here and would dominate the compile
+  // time.
+  template<typename CodeGen>
+  struct ForwardOnly : CodeGen
+  {
+    ForwardOnly(const pinocchio::Model & model, const std::string & library_name)
+    : CodeGen(model, "function", library_name)
+    {
+      this->build_jacobian = false;
+      this->initLib();
+      this->loadLib();
+    }
+    // evaluates the generated function on the input x
+    Eigen::VectorXd operator()(const Eigen::VectorXd & x)
+    {
+      Eigen::VectorXd y(this->getOutputDimension());
+      this->evalForwardZero(x.data(), y.data());
+      return y;
+    }
+  };
+
+  // upper triangle of the square matrix mat, row by row
+  Eigen::VectorXd upperTriangle(const Eigen::MatrixXd & mat)
+  {
+    Eigen::VectorXd res(mat.rows() * (mat.rows() + 1) / 2);
+    Eigen::Index k = 0;
+    for (Eigen::Index i = 0; i < mat.rows(); ++i)
+      for (Eigen::Index j = i; j < mat.rows(); ++j)
+        res[k++] = mat(i, j);
+    return res;
+  }
+} // namespace
+
 BOOST_AUTO_TEST_SUITE(BOOST_TEST_MODULE)
+
+BOOST_AUTO_TEST_CASE(test_code_generators_against_online_algorithms)
+{
+  using namespace pinocchio;
+  typedef Eigen::Matrix<double, Eigen::Dynamic, Eigen::Dynamic, Eigen::RowMajor> RowMatrixXd;
+
+  Model model;
+  buildModels::humanoidRandom(model, true);
+  model.lowerPositionLimit.head<3>().fill(-1.);
+  model.upperPositionLimit.head<3>().fill(1.);
+  Data data(model);
+  const int nv = model.nv;
+
+  ForwardOnly<CodeGenABA<double>> aba_cg(model, "cg_aba_vs_online");
+  ForwardOnly<CodeGenCRBA<double>> crba_cg(model, "cg_crba_vs_online");
+  ForwardOnly<CodeGenMinv<double>> minv_cg(model, "cg_minv_vs_online");
+  ForwardOnly<CodeGenABADerivatives<double>> aba_derivatives_cg(
+    model, "cg_aba_derivatives_vs_online");
+
+  for (int k = 0; k < 10; ++k)
+  {
+    const Eigen::VectorXd q = randomConfiguration(model), v = Eigen::VectorXd::Random(nv),
+                          tau = Eigen::VectorXd::Random(nv);
+    Eigen::VectorXd x(model.nq + 2 * nv);
+    x << q, v, tau;
+
+    BOOST_CHECK(aba_cg(x).isApprox(aba(model, data, q, v, tau)));
+
+    BOOST_CHECK(crba_cg(q).isApprox(upperTriangle(crba(model, data, q))));
+
+    BOOST_CHECK(minv_cg(q).isApprox(upperTriangle(computeMinverse(model, data, q))));
+
+    RowMatrixXd ddq_dq(RowMatrixXd::Zero(nv, nv)), ddq_dv(RowMatrixXd::Zero(nv, nv)),
+      ddq_dtau(RowMatrixXd::Zero(nv, nv));
+    computeABADerivatives(model, data, q, v, tau, ddq_dq, ddq_dv, ddq_dtau);
+    Eigen::VectorXd derivatives(3 * nv * nv);
+    derivatives << Eigen::Map<const Eigen::VectorXd>(ddq_dq.data(), nv * nv),
+      Eigen::Map<const Eigen::VectorXd>(ddq_dv.data(), nv * nv),
+      Eigen::Map<const Eigen::VectorXd>(ddq_dtau.data(), nv * nv);
+    BOOST_CHECK(aba_derivatives_cg(x).isApprox(derivatives));
+  }
+}
 
 BOOST_AUTO_TEST_CASE(test_crba_code_generation)
 {
