@@ -51,7 +51,8 @@ namespace pinocchio
       const Eigen::Index dim_output,
       const std::string & function_name,
       const std::string & library_name)
-    : ad_model(model.template cast<ADScalar>())
+    : model(model)
+    , ad_model(model.template cast<ADScalar>())
     , ad_data(ad_model)
     , function_name(function_name)
     , library_name(library_name + "_" + model.name)
@@ -99,6 +100,16 @@ namespace pinocchio
         if (!hoisted_source.empty())
           libcgen_ptr->addCustomFunctionSource(
             function_name + "_forward_zero_hoisted.c", hoisted_source);
+      }
+
+      limb_lanes_description.clear();
+      limb_lanes_groups = 0;
+      if (limb_lanes && build_forward)
+      {
+        const std::string lanes_source = generateLanesSource();
+        if (!lanes_source.empty())
+          libcgen_ptr->addCustomFunctionSource(
+            function_name + "_forward_zero_lanes.c", lanes_source);
       }
 
       dynamicLibManager_ptr = std::unique_ptr<CppAD::cg::DynamicModelLibraryProcessor<Scalar>>(
@@ -203,6 +214,11 @@ namespace pinocchio
         forward_zero_hoisted_fun = reinterpret_cast<ForwardZeroHoistedFunction>(
           dynamicLib_ptr->loadFunction(function_name + "_forward_zero_hoisted", false));
 
+      forward_zero_lanes_fun = nullptr;
+      if (limb_lanes && build_forward && limb_lanes_groups > 0)
+        forward_zero_lanes_fun = reinterpret_cast<ForwardZeroHoistedFunction>(
+          dynamicLib_ptr->loadFunction(function_name + "_forward_zero_lanes", false));
+
       forward_zero_batch_fun = nullptr;
       batch_width = 0;
       if (build_batch)
@@ -245,6 +261,55 @@ namespace pinocchio
     void setHoistTrigonometry(const bool value)
     {
       hoist_trigonometry = value;
+    }
+
+    ///
+    /// \brief Whether the evaluation of one sample uses SIMD instructions across the limbs of
+    ///        the robot ("limb lanes", default: false). Must be called before initLib.
+    ///
+    /// Supported by CodeGenRNEA, CodeGenABA and CodeGenCRBA. The subtrees of the model made of
+    /// revolute or prismatic joints (legs, arms, fingers, ...) are evaluated together, one per
+    /// lane of a SIMD register, and the rest of the model (any joint type) in scalar code. See
+    /// internal::computeLimbLaneLayout for how the subtrees are chosen and packed. The model
+    /// must have no mimic joint.
+    ///
+    /// Compiled with "-O3 -march=native" on an AVX2 CPU, on 14 robots (humanoids, quadrupeds,
+    /// arms, hands), this makes RNEA 1.2 to 2.6 times and ABA 1.5 to 3.6 times faster than the
+    /// scalar code with hoisted trigonometry. CRBA gains less (0.9 to 2.2 times): its scalar
+    /// code already runs at a high instruction rate, and robots with branching hands in their
+    /// limbs can be up to 10% slower.
+    /// Evaluating many samples at once is still faster with the batched function (see
+    /// setBuildBatch).
+    ///
+    /// \param[in] value Whether to generate the limb-lane function.
+    /// \param[in] max_width Maximal number of lanes (Scalar per SIMD register). By default (0),
+    ///            the width of the widest SIMD register of the CPU running initLib: the
+    ///            library should then be compiled for this CPU, e.g. with -march=native.
+    ///
+    void setLimbLanes(const bool value, const int max_width = 0)
+    {
+      limb_lanes = value;
+      limb_lanes_max_width = max_width;
+    }
+
+    /// \brief Description of the lane groups of the library (see setLimbLanes), empty if it
+    ///        has none. Available after initLib.
+    const std::string & getLimbLanesDescription() const
+    {
+      return limb_lanes_description;
+    }
+
+    /// \brief Number of lane groups of the library (see setLimbLanes). Available after
+    ///        initLib.
+    std::size_t getLimbLanesGroupCount() const
+    {
+      return limb_lanes_groups;
+    }
+
+    /// \brief Whether the evaluation functions use the limb-lane function (see setLimbLanes).
+    bool usesLimbLanes() const
+    {
+      return forward_zero_lanes_fun != nullptr;
     }
 
     ///
@@ -370,7 +435,9 @@ namespace pinocchio
     ///        getInputDimension()) and writes the getOutputDimension() outputs to out.
     void evalForwardZero(const Scalar * x, Scalar * out)
     {
-      if (forward_zero_hoisted_fun)
+      if (forward_zero_lanes_fun)
+        forward_zero_lanes_fun(x, out);
+      else if (forward_zero_hoisted_fun)
         forward_zero_hoisted_fun(x, out);
       else if (forward_zero_fun)
       {
@@ -383,6 +450,31 @@ namespace pinocchio
           CppAD::cg::ArrayView<const Scalar>(x, (size_t)getInputDimension()),
           CppAD::cg::ArrayView<Scalar>(out, (size_t)getOutputDimension()));
     }
+
+    /// \brief Source of the limb-lane function (see setLimbLanes), empty if the algorithm or
+    ///        the model does not support it.
+    virtual std::string generateLanesSource()
+    {
+      return std::string();
+    }
+
+    /// \brief Generates the limb-lane source of algo, and records its description.
+    std::string generateLimbLanesSource(const internal::LimbLanesAlgorithm algo)
+    {
+      const int max_width = limb_lanes_max_width > 0 ? limb_lanes_max_width
+                                                     : internal::defaultLimbLaneMaxWidth<Scalar>();
+      internal::LimbLanesGenerator<Scalar> generator(model, max_width, algo);
+      const std::string source = generator.generate(function_name);
+      if (!source.empty())
+      {
+        limb_lanes_groups = generator.numGroups();
+        limb_lanes_description = generator.description();
+      }
+      return source;
+    }
+
+    /// \brief The model, for the generation of the limb-lane function
+    const Model model;
 
     ADModel ad_model;
     ADData ad_data;
@@ -405,6 +497,12 @@ namespace pinocchio
     ///        function (see setHoistTrigonometry)
     bool hoist_trigonometry = false;
 
+    /// \brief Options of the limb-lane function (see setLimbLanes)
+    bool limb_lanes = false;
+    int limb_lanes_max_width = 0;
+    std::string limb_lanes_description;
+    std::size_t limb_lanes_groups = 0;
+
     ADVectorXs ad_X, ad_Y;
     ADFun ad_fun;
 
@@ -422,6 +520,7 @@ namespace pinocchio
     ForwardZeroFunction forward_zero_fun = nullptr;
     ForwardZeroBatchFunction forward_zero_batch_fun = nullptr;
     ForwardZeroHoistedFunction forward_zero_hoisted_fun = nullptr;
+    ForwardZeroHoistedFunction forward_zero_lanes_fun = nullptr;
     Eigen::Index batch_width = 0;
     /// \brief Interleaved input and output buffers of evalFunctionBatch
     VectorXs batch_in, batch_out;

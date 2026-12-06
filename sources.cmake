@@ -579,6 +579,7 @@ set(${PROJECT_NAME}_CPPADCG_PRIVATE_HEADERS
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-batch.hxx
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-hoisted.hxx
+    ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/algorithm/code-generator-lanes.hxx
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/algorithm/round-model-constants.hxx
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/math/cast.hxx
     ${PROJECT_SOURCE_DIR}/include/pinocchio/src/codegen/cppadcg/math/taylor-series-expansion.hxx

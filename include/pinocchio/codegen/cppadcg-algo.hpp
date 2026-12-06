@@ -10,6 +10,9 @@
 #include <cctype>
 #include <cstddef>
 #include <fstream>
+#include <functional>
+#include <limits>
+#include <map>
 #include <memory>
 #include <sstream>
 #include <string>
@@ -28,6 +31,7 @@
 
 #include "pinocchio/algorithm/joint-configuration.hpp"
 #include "pinocchio/algorithm/crba.hpp"
+#include "pinocchio/algorithm/kinematics.hpp"
 #include "pinocchio/algorithm/rnea.hpp"
 #include "pinocchio/algorithm/aba.hpp"
 #include "pinocchio/algorithm/rnea-derivatives.hpp"
@@ -40,6 +44,7 @@
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-batch.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-hoisted.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/round-model-constants.hxx"
+#include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-lanes.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-base.hxx"
 #include "pinocchio/src/codegen/cppadcg/algorithm/code-generator-algo.hxx"
 // IWYU pragma: end_exports

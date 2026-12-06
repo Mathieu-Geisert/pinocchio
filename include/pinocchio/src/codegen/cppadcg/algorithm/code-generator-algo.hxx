@@ -118,6 +118,11 @@ namespace pinocchio
     MatrixXs dtau_dq, dtau_dv, dtau_da;
 
   protected:
+    std::string generateLanesSource()
+    {
+      return Base::generateLimbLanesSource(internal::LimbLanesAlgorithm::RNEA);
+    }
+
     using Base::ad_data;
     using Base::ad_fun;
     using Base::ad_model;
@@ -238,6 +243,11 @@ namespace pinocchio
     MatrixXs da_dq, da_dv, da_dtau;
 
   protected:
+    std::string generateLanesSource()
+    {
+      return Base::generateLimbLanesSource(internal::LimbLanesAlgorithm::ABA);
+    }
+
     using Base::ad_data;
     using Base::ad_fun;
     using Base::ad_model;
@@ -336,6 +346,11 @@ namespace pinocchio
     MatrixXs M;
 
   protected:
+    std::string generateLanesSource()
+    {
+      return Base::generateLimbLanesSource(internal::LimbLanesAlgorithm::CRBA);
+    }
+
     using Base::ad_data;
     using Base::ad_fun;
     using Base::ad_model;
