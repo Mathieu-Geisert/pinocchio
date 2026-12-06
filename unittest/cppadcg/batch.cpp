@@ -148,4 +148,53 @@ BOOST_AUTO_TEST_CASE(test_batch_rnea_aba_crba)
   }
 }
 
+BOOST_AUTO_TEST_CASE(test_batch_float)
+{
+  typedef ModelTpl<float> ModelF;
+  typedef Eigen::MatrixXf MatrixXf;
+
+  struct RNEAF : CodeGenRNEA<float>
+  {
+    RNEAF(const ModelF & model)
+    : CodeGenRNEA<float>(model, "rnea", "cg_rnea_test_float")
+    {
+      build_jacobian = false;
+      setBuildBatch(true);
+    }
+    const VectorXs & output() const
+    {
+      return res;
+    }
+  };
+
+  Model model_d;
+  buildModels::humanoidRandom(model_d);
+  model_d.lowerPositionLimit.head<3>().fill(-1.);
+  model_d.upperPositionLimit.head<3>().fill(1.);
+  const ModelF model = model_d.cast<float>();
+
+  const Eigen::Index n = 19;
+  MatrixXf X(model.nq + 2 * model.nv, n);
+  for (Eigen::Index s = 0; s < n; ++s)
+  {
+    X.col(s).head(model.nq) = randomConfiguration(model_d).cast<float>();
+    X.col(s).tail(2 * model.nv).setRandom();
+  }
+
+  RNEAF cg(model);
+  cg.initLib();
+  cg.compileAndLoadLib(PINOCCHIO_CXX_COMPILER);
+  BOOST_CHECK(cg.getBatchWidth() > 0);
+
+  MatrixXf Y(model.nv, n), Y_ref(model.nv, n);
+  for (Eigen::Index s = 0; s < n; ++s)
+  {
+    cg.evalFunction(
+      X.col(s).head(model.nq), X.col(s).segment(model.nq, model.nv), X.col(s).tail(model.nv));
+    Y_ref.col(s) = cg.output();
+  }
+  cg.evalFunctionBatch(X, Y);
+  BOOST_CHECK(Y.isApprox(Y_ref, 1e-4f));
+}
+
 BOOST_AUTO_TEST_SUITE_END()

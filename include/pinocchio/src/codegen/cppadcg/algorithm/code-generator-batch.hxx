@@ -30,6 +30,11 @@ namespace pinocchio
       {
         return "";
       }
+      /// \brief Suffix of the numeric constants in the generated code.
+      static const char * literalSuffix()
+      {
+        return "";
+      }
     };
 
     template<>
@@ -43,16 +48,23 @@ namespace pinocchio
       {
         return "f";
       }
+      static const char * literalSuffix()
+      {
+        return "f";
+      }
     };
 
     ///
     /// \brief Rewrites one statement "v[i] = expr" printed by CppAD::cg::LanguageC for the
     ///        vector type of the batched function: math calls are renamed to their cgv_
-    ///        version and a right-hand side without any variable is broadcast.
+    ///        version, a right-hand side without any variable is broadcast, and
+    ///        literal_suffix is appended to the numeric constants (e.g. "f" for float, as GCC
+    ///        does not convert a double constant to a vector of float).
     ///
     /// \returns false if the statement uses a construct the batched code does not support.
     ///
-    inline bool rewriteBatchStatement(const std::string & statement, std::string & out)
+    inline bool rewriteBatchStatement(
+      const std::string & statement, const char * literal_suffix, std::string & out)
     {
       static const char * unary_functions[] = {"sin",  "cos",  "tan",  "asin",  "acos",
                                                "atan", "sinh", "cosh", "tanh",  "exp",
@@ -68,21 +80,40 @@ namespace pinocchio
 
       std::string rhs;
       bool has_variable = false;
+      int bracket_depth = 0;
       const std::string src = statement.substr(eq + 1);
       for (std::size_t k = 0; k < src.size();)
       {
         const char c = src[k];
-        if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+        if (
+          std::isdigit(static_cast<unsigned char>(c))
+          || (c == '.' && k + 1 < src.size() && std::isdigit(static_cast<unsigned char>(src[k + 1]))))
         {
-          // identifier, unless it is the exponent of a number such as 2.2e-16
-          if (
-            (c == 'e' || c == 'E') && k > 0
-            && (std::isdigit(static_cast<unsigned char>(src[k - 1])) || src[k - 1] == '.'))
+          // number: an index between brackets, or a constant such as 2.2e-16
+          std::size_t e = k;
+          while (e < src.size()
+                 && (std::isdigit(static_cast<unsigned char>(src[e])) || src[e] == '.'))
+            ++e;
+          if (e < src.size() && (src[e] == 'e' || src[e] == 'E'))
           {
-            rhs += c;
-            ++k;
-            continue;
+            ++e;
+            if (e < src.size() && (src[e] == '+' || src[e] == '-'))
+              ++e;
+            while (e < src.size() && std::isdigit(static_cast<unsigned char>(src[e])))
+              ++e;
           }
+          rhs.append(src, k, e - k);
+          if (bracket_depth == 0)
+          {
+            // make it a floating-point constant before appending the suffix
+            if (src.find_first_of(".eE", k) >= e)
+              rhs += ".";
+            rhs += literal_suffix;
+          }
+          k = e;
+        }
+        else if (std::isalpha(static_cast<unsigned char>(c)) || c == '_')
+        {
           std::size_t e = k;
           while (e < src.size()
                  && (std::isalnum(static_cast<unsigned char>(src[e])) || src[e] == '_'))
@@ -91,12 +122,14 @@ namespace pinocchio
           std::size_t next = src.find_first_not_of(" \t", e);
           if (next != std::string::npos && src[next] == '(')
           {
-            bool known = false;
+            // LanguageC prints the float versions of the math functions with an f suffix
+            std::string base_name;
             for (const char * f : unary_functions)
-              known = known || id == f;
-            if (!known)
+              if (id == f || id == std::string(f) + "f")
+                base_name = f;
+            if (base_name.empty())
               return false;
-            rhs += "cgv_" + id;
+            rhs += "cgv_" + base_name;
           }
           else if (id == "x" || id == "v" || id == "y")
           {
@@ -109,6 +142,10 @@ namespace pinocchio
         }
         else
         {
+          if (c == '[')
+            ++bracket_depth;
+          else if (c == ']')
+            --bracket_depth;
           rhs += c;
           ++k;
         }
@@ -180,7 +217,8 @@ namespace pinocchio
             return std::string();
           break;
         }
-        if (!rewriteBatchStatement(body.substr(start, end - start), batch_body))
+        if (!rewriteBatchStatement(
+              body.substr(start, end - start), Traits::literalSuffix(), batch_body))
           return std::string();
         start = end + 1;
       }
@@ -247,7 +285,7 @@ namespace pinocchio
            "#if defined(__x86_64__) && defined(__GLIBC__) && !defined(CGV_NO_LIBMVEC)\n"
            "#  define CGV_CAT2(a, b, c, d) _ZGV##a##N##b##v_##c##d\n"
            "#  define CGV_CAT(a, b, c, d) CGV_CAT2(a, b, c, d)\n"
-           "#  define CGV_MVEC(f) CGV_CAT(CGV_MVEC_ISA, CGV_W, f, "
+           "#  define CGV_MVEC(fn) CGV_CAT(CGV_MVEC_ISA, CGV_W, fn, "
         << sfx
         << ")\n"
            "extern cgv_t CGV_MVEC(sin)(cgv_t);\n"
