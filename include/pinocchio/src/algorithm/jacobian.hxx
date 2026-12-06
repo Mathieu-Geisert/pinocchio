@@ -51,7 +51,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         if (parent > 0)
           data.oMi[i] = data.oMi[parent] * data.liMi[i];
         else
@@ -376,7 +376,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         if (parent > 0)
           data.oMi[i] = data.oMi[parent] * data.liMi[i];
         else
@@ -403,7 +403,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         if (parent > 0)
           data.oMi[i] = data.oMi[parent] * data.liMi[i];
         else
@@ -562,7 +562,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         data.iMf[parent] = data.liMi[i] * data.iMf[i];
         jmodel.jointCols(J_) = data.iMf[i].actInv(jdata.S());
       }
@@ -583,7 +583,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         data.iMf[parent] = data.liMi[i] * data.iMf[i];
       }
     };
@@ -713,7 +713,7 @@ namespace pinocchio
 
         vJ = jdata.v();
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         if (parent > 0)
         {
           oMi = data.oMi[parent] * data.liMi[i];

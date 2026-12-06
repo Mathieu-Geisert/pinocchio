@@ -122,26 +122,36 @@ namespace pinocchio
     typename SE3GroupAction<TransformRevoluteTpl>::ReturnType
     se3Action(const SE3Tpl<S2, O2> & m) const
     {
-      typedef typename SE3GroupAction<TransformRevoluteTpl>::ReturnType ReturnType;
-      ReturnType res;
+      typename SE3GroupAction<TransformRevoluteTpl>::ReturnType res;
+      se3Action(m, res);
+      return res;
+    }
+
+    /// \brief Computes res = m * (*this) in place. res must not alias m.
+    template<typename S2, int O2, typename S3, int O3>
+    void se3Action(const SE3Tpl<S2, O2> & m, SE3Tpl<S3, O3> & res) const
+    {
+      // R * Rot(axis, q): the column along the axis is unchanged and the two others are rotated.
+      // Both rotated columns are computed directly (no cross product), so they do not depend on
+      // each other.
       switch (axis)
       {
       case 0: {
         res.rotation().col(0) = m.rotation().col(0);
         res.rotation().col(1).noalias() = m_cos * m.rotation().col(1) + m_sin * m.rotation().col(2);
-        res.rotation().col(2).noalias() = res.rotation().col(0).cross(res.rotation().col(1));
+        res.rotation().col(2).noalias() = m_cos * m.rotation().col(2) - m_sin * m.rotation().col(1);
         break;
       }
       case 1: {
         res.rotation().col(2).noalias() = m_cos * m.rotation().col(2) + m_sin * m.rotation().col(0);
         res.rotation().col(1) = m.rotation().col(1);
-        res.rotation().col(0).noalias() = res.rotation().col(1).cross(res.rotation().col(2));
+        res.rotation().col(0).noalias() = m_cos * m.rotation().col(0) - m_sin * m.rotation().col(2);
         break;
       }
       case 2: {
         res.rotation().col(0).noalias() = m_cos * m.rotation().col(0) + m_sin * m.rotation().col(1);
+        res.rotation().col(1).noalias() = m_cos * m.rotation().col(1) - m_sin * m.rotation().col(0);
         res.rotation().col(2) = m.rotation().col(2);
-        res.rotation().col(1).noalias() = res.rotation().col(2).cross(res.rotation().col(0));
         break;
       }
       default:
@@ -149,7 +159,6 @@ namespace pinocchio
       }
       res.translation() = m.translation();
       assert(res.isApprox(m * plain()));
-      return res;
     }
 
     const Scalar & sin() const
@@ -226,6 +235,16 @@ namespace pinocchio
       }
     }
   };
+
+  /// \brief res = placement * M for a revolute joint transform, written in place.
+  template<typename S1, int O1, typename S2, int O2, int axis, typename S3, int O3>
+  inline void placementTimesJointTransform(
+    const SE3Tpl<S1, O1> & placement,
+    const TransformRevoluteTpl<S2, O2, axis> & M,
+    SE3Tpl<S3, O3> & res)
+  {
+    M.se3Action(placement, res);
+  }
 
   template<typename _Scalar, int _Options, int axis>
   struct MotionRevoluteTpl : MotionBase<MotionRevoluteTpl<_Scalar, _Options, axis>>

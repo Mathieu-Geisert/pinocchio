@@ -792,7 +792,7 @@ namespace pinocchio
 
       jmodel.calc(jdata.derived(), q.derived());
 
-      data.pjMi[i] = model.jointPlacements[i] * jdata.M();
+      placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.pjMi[i]);
 
       if (succ == model.joints.size())
       {
@@ -868,7 +868,7 @@ namespace pinocchio
 
       jmodel.calc(jdata.derived(), q.derived(), v.derived());
 
-      data.pjMi[i] = model.jointPlacements[i] * jdata.M();
+      placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.pjMi[i]);
 
       if (succ == model.joints.size())
       {

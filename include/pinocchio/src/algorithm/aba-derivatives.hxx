@@ -54,7 +54,7 @@ namespace pinocchio
 
         jmodel.calc(jdata.derived(), q.derived(), v.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         if (parent > 0)
           data.oMi[i] = data.oMi[parent] * data.liMi[i];
         else

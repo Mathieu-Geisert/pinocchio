@@ -52,7 +52,7 @@ namespace pinocchio
         jmodel.calc(jdata.derived(), q.derived(), v.derived());
 
         // CRBA
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
 
         // Jacobian + NLE
         data.v[i] = jdata.v();

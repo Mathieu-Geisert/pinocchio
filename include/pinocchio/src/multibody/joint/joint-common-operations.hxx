@@ -15,6 +15,22 @@ namespace pinocchio
 {
 
   ///
+  /// \brief Computes res = placement * M, where M is the transformation of a joint.
+  ///
+  /// The generic version evaluates placement * M and copies the result into res. Joint
+  /// transformations with a sparse structure (e.g. revolute joints) overload it to write res in
+  /// place, which avoids the temporary. res must not alias placement.
+  ///
+  template<typename Scalar, int Options, typename JointTransform, typename S2, int O2>
+  inline void placementTimesJointTransform(
+    const SE3Tpl<Scalar, Options> & placement,
+    const SE3Base<JointTransform> & M,
+    SE3Tpl<S2, O2> & res)
+  {
+    res = placement * M.derived();
+  }
+
+  ///
   /// \brief Linear affine transformation of the configuration vector.
   ///        Valide for most common joints which are evolving on a vector space.
   ///

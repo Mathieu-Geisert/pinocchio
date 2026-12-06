@@ -42,7 +42,7 @@ namespace pinocchio
         const JointIndex & i = jmodel.id();
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
 
         const JointIndex & parent = model.parents[i];
         if (parent > 0)
@@ -246,7 +246,7 @@ namespace pinocchio
         const JointIndex & i = jmodel.id();
         jmodel.calc(jdata.derived(), q.derived());
 
-        data.liMi[i] = model.jointPlacements[i] * jdata.M();
+        placementTimesJointTransform(model.jointPlacements[i], jdata.M(), data.liMi[i]);
         data.Ycrb[i] = model.inertias[i];
       }
     };

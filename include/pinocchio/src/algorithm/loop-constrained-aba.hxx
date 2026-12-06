@@ -48,7 +48,7 @@ namespace pinocchio
       jmodel.calc(jdata.derived(), q.derived(), v.derived());
 
       const JointIndex parent = model.parents[joint_i];
-      data.liMi[joint_i] = model.jointPlacements[joint_i] * jdata.M();
+      placementTimesJointTransform(model.jointPlacements[joint_i], jdata.M(), data.liMi[joint_i]);
       if (parent > 0)
         data.oMi[joint_i] = data.oMi[parent] * data.liMi[joint_i];
       else
