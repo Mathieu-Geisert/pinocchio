@@ -92,6 +92,14 @@ namespace pinocchio
           libcgen_ptr->addCustomFunctionSource(
             function_name + "_forward_zero_batch.c", batch_source);
       }
+      if (hoist_trigonometry && build_forward)
+      {
+        const std::string hoisted_source =
+          internal::generateForwardZeroHoistedSource<Scalar>(ad_fun, function_name);
+        if (!hoisted_source.empty())
+          libcgen_ptr->addCustomFunctionSource(
+            function_name + "_forward_zero_hoisted.c", hoisted_source);
+      }
 
       dynamicLibManager_ptr = std::unique_ptr<CppAD::cg::DynamicModelLibraryProcessor<Scalar>>(
         new CppAD::cg::DynamicModelLibraryProcessor<Scalar>(*libcgen_ptr, library_name));
@@ -189,6 +197,11 @@ namespace pinocchio
         forward_zero_fun = reinterpret_cast<ForwardZeroFunction>(dynamicLib_ptr->loadFunction(
           function_name + "_" + CppAD::cg::ModelCSourceGen<Scalar>::FUNCTION_FORWAD_ZERO, false));
 
+      forward_zero_hoisted_fun = nullptr;
+      if (hoist_trigonometry && forward_zero_fun)
+        forward_zero_hoisted_fun = reinterpret_cast<ForwardZeroHoistedFunction>(
+          dynamicLib_ptr->loadFunction(function_name + "_forward_zero_hoisted", false));
+
       forward_zero_batch_fun = nullptr;
       batch_width = 0;
       if (build_batch)
@@ -213,6 +226,24 @@ namespace pinocchio
     void setBuildBatch(const bool value)
     {
       build_batch = value;
+    }
+
+    ///
+    /// \brief Whether the evaluation function computes the sine and cosine of all its inputs
+    ///        first, by SIMD blocks with libmvec when available (default: false). Must be
+    ///        called before initLib.
+    ///
+    /// The generated code otherwise calls the scalar math library once per revolute joint,
+    /// which takes 15 to 25% of the evaluation of RNEA or CRBA. Hoisting these calls makes such
+    /// functions 15 to 25% faster when their code fits in the instruction cache of the CPU,
+    /// e.g. RNEA and CRBA of a humanoid compiled with "-O3 -march=native". Larger functions,
+    /// such as CRBA of a humanoid compiled without -march, may get slower: the scalar calls
+    /// give the CPU time to fetch the code that follows them. With libmvec, the results
+    /// differ from the scalar math library by a few ulp.
+    ///
+    void setHoistTrigonometry(const bool value)
+    {
+      hoist_trigonometry = value;
     }
 
     ///
@@ -330,12 +361,17 @@ namespace pinocchio
     typedef void (*ForwardZeroFunction)(const Scalar * const *, Scalar * const *, ::LangCAtomicFun);
     /// \brief Signature of the batched function (see internal::generateForwardZeroBatchSource).
     typedef void (*ForwardZeroBatchFunction)(const Scalar *, Scalar *, unsigned long);
+    /// \brief Signature of the function with hoisted trigonometry (see
+    ///        internal::generateForwardZeroHoistedSource).
+    typedef void (*ForwardZeroHoistedFunction)(const Scalar *, Scalar *);
 
     /// \brief Evaluates the generated function on the contiguous input x (of size
     ///        getInputDimension()) and writes the getOutputDimension() outputs to out.
     void evalForwardZero(const Scalar * x, Scalar * out)
     {
-      if (forward_zero_fun)
+      if (forward_zero_hoisted_fun)
+        forward_zero_hoisted_fun(x, out);
+      else if (forward_zero_fun)
       {
         const Scalar * inputs[1] = {x};
         Scalar * outputs[1] = {out};
@@ -364,6 +400,10 @@ namespace pinocchio
     /// \brief Options to build or not the batched version of the function
     bool build_batch = false;
 
+    /// \brief Options to compute the sine and cosine of the inputs first in the evaluation
+    ///        function (see setHoistTrigonometry)
+    bool hoist_trigonometry = false;
+
     ADVectorXs ad_X, ad_Y;
     ADFun ad_fun;
 
@@ -380,6 +420,7 @@ namespace pinocchio
     std::unique_ptr<CppAD::cg::GenericModel<Scalar>> generatedFun_ptr;
     ForwardZeroFunction forward_zero_fun = nullptr;
     ForwardZeroBatchFunction forward_zero_batch_fun = nullptr;
+    ForwardZeroHoistedFunction forward_zero_hoisted_fun = nullptr;
     Eigen::Index batch_width = 0;
     /// \brief Interleaved input and output buffers of evalFunctionBatch
     VectorXs batch_in, batch_out;

@@ -1,0 +1,110 @@
+//
+// Copyright (c) 2026 INRIA
+//
+
+#include "pinocchio/codegen/cppadcg.hpp"
+#include "pinocchio/codegen/cppadcg-algo.hpp"
+
+#include "pinocchio/multibody.hpp"
+#include "pinocchio/multibody/sample-models.hpp"
+#include "pinocchio/algorithm/joint-configuration.hpp"
+#include "pinocchio/algorithm/rnea.hpp"
+
+#include <boost/test/unit_test.hpp>
+#include <boost/utility/binary.hpp>
+
+#include <fstream>
+
+using namespace pinocchio;
+
+namespace
+{
+  // Forward-only code generators exposing their output and the evaluation path in use: the
+  // Jacobian is not tested here and would dominate the compile time.
+  template<typename CodeGen>
+  struct ForwardOnly : CodeGen
+  {
+    ForwardOnly(
+      const Model & model,
+      const std::string & function_name,
+      const std::string & library_name,
+      const bool hoist)
+    : CodeGen(model, function_name, library_name)
+    {
+      this->build_jacobian = false;
+      this->setHoistTrigonometry(hoist);
+    }
+    bool usesHoistedFunction() const
+    {
+      return this->forward_zero_hoisted_fun != nullptr;
+    }
+    // evaluates the input x through the generic model interface of CppADCodeGen
+    typename CodeGen::VectorXs evalGeneric(const typename CodeGen::VectorXs & x)
+    {
+      typename CodeGen::VectorXs out(this->getOutputDimension());
+      this->generatedFun_ptr->ForwardZero(
+        CppAD::cg::ArrayView<const double>(x.data(), (size_t)x.size()),
+        CppAD::cg::ArrayView<double>(out.data(), (size_t)out.size()));
+      return out;
+    }
+    typename CodeGen::VectorXs eval(const typename CodeGen::VectorXs & x)
+    {
+      typename CodeGen::VectorXs out(this->getOutputDimension());
+      this->evalForwardZero(x.data(), out.data());
+      return out;
+    }
+  };
+
+  Eigen::VectorXd randomInput(const Model & model, const Eigen::Index dim)
+  {
+    Eigen::VectorXd x = Eigen::VectorXd::Random(dim);
+    x.head(model.nq) = randomConfiguration(
+      model, -3 * Eigen::VectorXd::Ones(model.nq), 3 * Eigen::VectorXd::Ones(model.nq));
+    return x;
+  }
+
+  /// Checks the evaluation with hoisted trigonometry against the generic evaluation of the same
+  /// library and against a library generated without hoisting.
+  template<typename CodeGen>
+  void checkHoisted(const Model & model, const std::string & name, const bool has_revolute)
+  {
+    ForwardOnly<CodeGen> hoisted(model, name, "cg_hoisted_" + name, true);
+    ForwardOnly<CodeGen> plain(model, name, "cg_plain_" + name, false);
+    for (CodeGenBase<double> * cg : std::initializer_list<CodeGenBase<double> *>{&hoisted, &plain})
+    {
+      cg->initLib();
+      cg->loadLib();
+    }
+    BOOST_CHECK(hoisted.usesHoistedFunction() == has_revolute);
+    BOOST_CHECK(!plain.usesHoistedFunction());
+
+    for (int k = 0; k < 10; ++k)
+    {
+      const Eigen::VectorXd x = randomInput(model, hoisted.getInputDimension());
+      const Eigen::VectorXd y = hoisted.eval(x), y_generic = hoisted.evalGeneric(x),
+                            y_plain = plain.eval(x);
+      const double scale = 1. + y_generic.cwiseAbs().maxCoeff();
+      BOOST_CHECK_SMALL((y - y_generic).cwiseAbs().maxCoeff() / scale, 1e-12);
+      BOOST_CHECK_SMALL((y - y_plain).cwiseAbs().maxCoeff() / scale, 1e-12);
+    }
+  }
+} // namespace
+
+BOOST_AUTO_TEST_SUITE(BOOST_TEST_MODULE)
+
+BOOST_AUTO_TEST_CASE(test_hoisted_trigonometry)
+{
+  Model manipulator, humanoid;
+  buildModels::manipulator(manipulator);
+  buildModels::humanoidRandom(humanoid, true);
+
+  for (const Model * model : {&manipulator, &humanoid})
+  {
+    const std::string suffix = model == &manipulator ? "_manipulator" : "_humanoid";
+    checkHoisted<CodeGenRNEA<double>>(*model, "rnea" + suffix, true);
+    checkHoisted<CodeGenABA<double>>(*model, "aba" + suffix, true);
+    checkHoisted<CodeGenCRBA<double>>(*model, "crba" + suffix, true);
+  }
+}
+
+BOOST_AUTO_TEST_SUITE_END()
