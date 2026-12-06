@@ -397,6 +397,16 @@ namespace pinocchio
 
         data.a_gf[i] = jdata.c() + (data.v[i] ^ jdata.v());
 
+        // Store the gravity expressed in the local frame in data.a[i].linear().
+        // It is used in the second forward pass to remove gravity from data.a_gf[i],
+        // without relying on data.oMi, which is not computed by this algorithm.
+        if (parent > 0)
+          data.a[i].linear().noalias() =
+            data.liMi[i].rotation().transpose() * data.a[parent].linear();
+        else
+          data.a[i].linear().noalias() =
+            data.liMi[i].rotation().transpose() * model.gravity.linear();
+
         data.Yaba[i] = model.inertias[i].matrix();
         data.h[i] = model.inertias[i] * data.v[i];
         data.f[i] = data.v[i].cross(data.h[i]); // -f_ext
@@ -471,8 +481,9 @@ namespace pinocchio
           - jdata.UDinv().transpose() * data.a_gf[i].toVector();
         data.a_gf[i] += jdata.S() * jmodel.jointVelocitySelector(data.ddq);
 
-        data.a[i] = data.a_gf[i];
-        data.a[i].linear().noalias() += data.oMi[i].rotation().transpose() * model.gravity.linear();
+        // data.a[i].linear() holds the gravity expressed in the local frame (see forward pass 1).
+        data.a[i].linear() += data.a_gf[i].linear();
+        data.a[i].angular() = data.a_gf[i].angular();
         data.f[i] = model.inertias[i] * data.a_gf[i] + data.v[i].cross(data.h[i]);
       }
     };

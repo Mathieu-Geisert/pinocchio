@@ -156,6 +156,14 @@ BOOST_AUTO_TEST_CASE(test_aba_simple)
   aba(model, data_deprecated, q, v, tau, Convention::LOCAL);
   BOOST_CHECK(data_deprecated.ddq.isApprox(data.ddq));
 
+  // Local accelerations must not depend on a previously computed data.oMi
+  Data data_fk(model);
+  forwardKinematics(model, data_fk, q, v, data_deprecated.ddq);
+  for (size_t k = 1; k < (size_t)model.njoints; ++k)
+  {
+    BOOST_CHECK(data_fk.a[k].isApprox(data_deprecated.a[k]));
+  }
+
   // Test multiple calls
   {
     Data datas(model);
