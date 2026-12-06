@@ -521,6 +521,70 @@ namespace pinocchio
     return joint_model_generic != joint_model.derived();
   }
 
+  namespace internal
+  {
+    template<typename JointModelDerived, typename JointModelVariant>
+    struct JointModelVariantContains
+    : boost::mpl::or_<
+        boost::mpl::contains<typename JointModelVariant::types, JointModelDerived>,
+        boost::mpl::
+          contains<typename JointModelVariant::types, boost::recursive_wrapper<JointModelDerived>>>
+    {
+    };
+
+    template<typename JointModelDerived, typename JointModelVariant>
+    JointModelDerived * getJointModelPtr(JointModelVariant & jmodel, boost::mpl::true_)
+    {
+      return boost::get<JointModelDerived>(&jmodel);
+    }
+
+    template<typename JointModelDerived, typename JointModelVariant>
+    JointModelDerived * getJointModelPtr(JointModelVariant &, boost::mpl::false_)
+    {
+      return nullptr;
+    }
+  } // namespace internal
+
+  ///
+  /// \brief Access the joint of type JointModelDerived stored in a generic joint model.
+  ///
+  /// Contrary to boost::get, this function also compiles when JointModelDerived is not part of
+  /// the joint collection (e.g. a collection without mimic joint). It then always returns nullptr.
+  ///
+  /// \returns A pointer to the stored joint model, or nullptr if jmodel holds another joint type.
+  ///
+  template<
+    typename JointModelDerived,
+    typename Scalar,
+    int Options,
+    template<typename S, int O> class JointCollectionTpl>
+  JointModelDerived * getJointModelPtr(JointModelTpl<Scalar, Options, JointCollectionTpl> & jmodel)
+  {
+    typedef typename JointModelTpl<Scalar, Options, JointCollectionTpl>::JointModelVariant
+      JointModelVariant;
+    typedef internal::JointModelVariantContains<JointModelDerived, JointModelVariant> Contains;
+    return internal::getJointModelPtr<JointModelDerived>(
+      jmodel.toVariant(), boost::mpl::bool_<Contains::value>());
+  }
+
+  ///
+  /// \copydoc getJointModelPtr
+  ///
+  template<
+    typename JointModelDerived,
+    typename Scalar,
+    int Options,
+    template<typename S, int O> class JointCollectionTpl>
+  const JointModelDerived *
+  getJointModelPtr(const JointModelTpl<Scalar, Options, JointCollectionTpl> & jmodel)
+  {
+    typedef typename JointModelTpl<Scalar, Options, JointCollectionTpl>::JointModelVariant
+      JointModelVariant;
+    typedef internal::JointModelVariantContains<JointModelDerived, JointModelVariant> Contains;
+    return internal::getJointModelPtr<const JointModelDerived>(
+      jmodel.toVariant(), boost::mpl::bool_<Contains::value>());
+  }
+
 } // namespace pinocchio
 
 namespace pinocchio

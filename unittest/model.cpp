@@ -221,6 +221,14 @@ BOOST_AUTO_TEST_CASE(cast_collection)
   BOOST_CHECK_NO_THROW({ MinimalModelNoThrow model_no_throw = model_full; });
 
   BOOST_CHECK_THROW({ MinimalModelThrow model_throw = model_full; }, std::invalid_argument);
+
+  // A collection without mimic joint must support addJoint and Data
+  typedef ::pinocchio::DataTpl<double, 0, ManipulatorJointCollectionNoThrow> MinimalDataNoThrow;
+  MinimalModelNoThrow model_no_throw = model_full;
+  model_no_throw.addJoint(
+    (JointIndex)(model_no_throw.njoints - 1), JointModelRZ(), SE3::Random(), "extra_joint");
+  MinimalDataNoThrow data_no_throw(model_no_throw);
+  BOOST_CHECK(model_no_throw.check(data_no_throw));
 }
 
 BOOST_AUTO_TEST_CASE(test_std_vector_of_Model)

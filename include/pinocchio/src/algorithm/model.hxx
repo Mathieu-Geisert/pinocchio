@@ -654,10 +654,12 @@ namespace pinocchio
       else
       {
         JointIndex reduced_joint_id;
-        if (boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(&joint_input_model))
+        if (
+          const auto * mimic_joint_ptr =
+            getJointModelPtr<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(
+              joint_input_model))
         {
-          auto mimic_joint =
-            boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(joint_input_model);
+          auto mimic_joint = *mimic_joint_ptr;
 
           JointIndex mimicked_id =
             reduced_model.getJointId(input_model.names[mimic_joint.jmodel().id()]);
@@ -988,12 +990,11 @@ namespace pinocchio
       const JointModel & jmodel_input = input_model.joints[joint_id];
       JointModel & jmodel_output = output_model.joints[joint_id];
       jmodel_output.setIndexes(jmodel_input.id(), idx_q, idx_v, jmodel_input.idx_vExtended());
-      if (
-        boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(&jmodel_output)
-        && joint_id != index_mimicking)
+      auto * jmimic_ptr =
+        getJointModelPtr<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(jmodel_output);
+      if (jmimic_ptr && joint_id != index_mimicking)
       {
-        auto & jmimic =
-          boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(jmodel_output);
+        auto & jmimic = *jmimic_ptr;
         const JointIndex mimicked_id = jmimic.jmodel().id();
         jmimic.setMimicIndexes(
           mimicked_id, output_model.idx_qs[mimicked_id], output_model.idx_vs[mimicked_id],

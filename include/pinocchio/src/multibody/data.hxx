@@ -917,8 +917,8 @@ namespace pinocchio
 
       JointIndex first_non_mimic_parent_id = parent;
       while (first_non_mimic_parent_id > 0
-             && boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(
-               &model.joints[first_non_mimic_parent_id]))
+             && getJointModelPtr<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(
+               model.joints[first_non_mimic_parent_id]))
       {
         first_non_mimic_parent_id = model.parents[first_non_mimic_parent_id];
       }
@@ -932,8 +932,8 @@ namespace pinocchio
 
       JointIndex first_mimic_parent_id = parent;
       while (first_mimic_parent_id > 0
-             && !boost::get<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(
-               &model.joints[first_mimic_parent_id]))
+             && !getJointModelPtr<JointModelMimicTpl<Scalar, Options, JointCollectionTpl>>(
+               model.joints[first_mimic_parent_id]))
       {
         first_mimic_parent_id = model.parents[first_mimic_parent_id];
       }

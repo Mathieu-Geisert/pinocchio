@@ -19,7 +19,9 @@
 #include <boost/fusion/include/invoke.hpp>
 #include <boost/fusion/container/generation/make_vector.hpp>
 #include <boost/mpl/assert.hpp>
+#include <boost/mpl/bool.hpp>
 #include <boost/mpl/contains.hpp>
+#include <boost/mpl/or.hpp>
 #include <boost/variant.hpp>
 
 #include "pinocchio/context.hpp"
