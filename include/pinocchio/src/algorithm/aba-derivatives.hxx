@@ -126,6 +126,8 @@ namespace pinocchio
 
         jmodel.jointVelocitySelector(data.u).noalias() -= J_cols.transpose() * fi.toVector();
 
+        // Ia is symmetric: see internal::symmetrizeIfSymbolic
+        internal::symmetrizeIfSymbolic(Ia);
         jdata.U().noalias() = Ia * J_cols;
         jdata.StU().noalias() = J_cols.transpose() * jdata.U();
 
@@ -164,6 +166,7 @@ namespace pinocchio
         if (parent > 0)
         {
           Ia.noalias() -= jdata.UDinv() * jdata.U().transpose();
+          internal::symmetrizeIfSymbolic(Ia);
 
           fi.toVector().noalias() +=
             Ia * data.oa_gf[i].toVector() + jdata.UDinv() * jmodel.jointVelocitySelector(data.u);

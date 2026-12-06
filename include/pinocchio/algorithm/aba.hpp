@@ -9,6 +9,7 @@
 #include <Eigen/Core>
 
 #include <cassert>
+#include <type_traits>
 #include <vector>
 
 #include <boost/fusion/container/vector.hpp>

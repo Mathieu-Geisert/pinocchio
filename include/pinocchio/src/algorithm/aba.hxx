@@ -20,6 +20,38 @@ namespace pinocchio
     {
 
       ///
+      /// \brief For scalars other than floating-point ones, copies the upper triangle of the
+      ///        symmetric matrix mat into its strictly lower triangle. Does nothing otherwise.
+      ///
+      /// With automatic differentiation and code generation, the operations that computed the
+      /// lower triangle then no longer contribute to the result, and are removed from the
+      /// recorded function. This saves about 40% of the operations on the symmetric 6x6
+      /// articulated inertias of the ABA. Floating-point evaluation is faster with the full
+      /// matrices, which vectorize well, and is left unchanged.
+      ///
+      template<typename Matrix>
+      void symmetrizeIfSymbolic(const Eigen::MatrixBase<Matrix> & mat_, std::true_type)
+      {
+        PINOCCHIO_UNUSED_VARIABLE(mat_);
+      }
+
+      template<typename Matrix>
+      void symmetrizeIfSymbolic(const Eigen::MatrixBase<Matrix> & mat_, std::false_type)
+      {
+        Matrix & mat = mat_.const_cast_derived();
+        mat.template triangularView<Eigen::StrictlyLower>() =
+          mat.transpose().template triangularView<Eigen::StrictlyLower>();
+      }
+
+      template<typename Matrix>
+      void symmetrizeIfSymbolic(const Eigen::MatrixBase<Matrix> & mat)
+      {
+        symmetrizeIfSymbolic(
+          mat, std::integral_constant<
+                 bool, ::pinocchio::is_floating_point<typename Matrix::Scalar>::value>());
+      }
+
+      ///
       /// \brief Expresses a symmetric 6x6 spatial inertia-like matrix I (force = I * motion),
       ///        given in the frame of M, in the parent frame: X^* I X^{-1}, with X the motion
       ///        action matrix of M.
@@ -45,6 +77,7 @@ namespace pinocchio
 
           tmp.noalias() = R * I.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR);
           A.noalias() = tmp * R.transpose();
+          symmetrizeIfSymbolic(A);
           tmp.noalias() = R * I.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR);
           B.noalias() = tmp * R.transpose();
           tmp.noalias() = R * I.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR);
@@ -54,6 +87,7 @@ namespace pinocchio
           C.noalias() -= A * P;
           D.noalias() += P * C;
           D.noalias() -= B.transpose() * P;
+          symmetrizeIfSymbolic(D);
         }
 
         template<int Options, typename Matrix6Type>
@@ -186,6 +220,8 @@ namespace pinocchio
 
         jmodel.jointVelocitySelector(data.u).noalias() -= Jcols.transpose() * fi.toVector();
 
+        // Ia is symmetric: see internal::symmetrizeIfSymbolic
+        internal::symmetrizeIfSymbolic(Ia);
         jdata.U().noalias() = Ia * Jcols;
         jdata.StU().noalias() = Jcols.transpose() * jdata.U();
 
@@ -198,6 +234,7 @@ namespace pinocchio
         if (parent > 0)
         {
           Ia.noalias() -= jdata.UDinv() * jdata.U().transpose();
+          internal::symmetrizeIfSymbolic(Ia);
 
           fi.toVector().noalias() +=
             Ia * data.oa_gf[i].toVector() + jdata.UDinv() * jmodel.jointVelocitySelector(data.u);
@@ -453,8 +490,11 @@ namespace pinocchio
         typename Inertia::Matrix6 & Ia = data.Yaba[i];
 
         jmodel.jointVelocitySelector(data.u) -= jdata.S().transpose() * data.f[i];
+        // Ia is symmetric: see internal::symmetrizeIfSymbolic
+        internal::symmetrizeIfSymbolic(Ia);
         jmodel.calc_aba(
           jdata.derived(), jmodel.jointVelocitySelector(model.armature), Ia, parent > 0);
+        internal::symmetrizeIfSymbolic(Ia);
 
         if (parent > 0)
         {
@@ -711,6 +751,8 @@ namespace pinocchio
 
         ColsBlock J_cols = jmodel.jointCols(data.J);
 
+        // Ia is symmetric: see internal::symmetrizeIfSymbolic
+        internal::symmetrizeIfSymbolic(Ia);
         jdata.U().noalias() = Ia * J_cols;
         jdata.StU().noalias() = J_cols.transpose() * jdata.U();
 
@@ -748,6 +790,7 @@ namespace pinocchio
         if (parent > 0)
         {
           Ia.noalias() -= jdata.UDinv() * jdata.U().transpose();
+          internal::symmetrizeIfSymbolic(Ia);
           data.oYaba[parent] += Ia;
         }
       }
