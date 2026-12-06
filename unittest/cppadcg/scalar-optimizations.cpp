@@ -107,4 +107,32 @@ BOOST_AUTO_TEST_CASE(test_hoisted_trigonometry)
   }
 }
 
+BOOST_AUTO_TEST_CASE(test_clang_compiler)
+{
+  const std::string clang_path = "/usr/bin/clang";
+  if (!std::ifstream(clang_path).good())
+  {
+    BOOST_TEST_MESSAGE("clang not found, test skipped");
+    return;
+  }
+  Model model;
+  buildModels::manipulator(model);
+
+  ForwardOnly<CodeGenRNEA<double>> gcc(model, "rnea", "cg_rnea_gcc", true);
+  ForwardOnly<CodeGenRNEA<double>> clang(model, "rnea", "cg_rnea_clang", true);
+  gcc.initLib();
+  gcc.loadLib(true, "/usr/bin/gcc", "-O3");
+  clang.initLib();
+  clang.loadLib(true, clang_path, "-O3");
+  BOOST_CHECK(clang.usesHoistedFunction());
+
+  for (int k = 0; k < 10; ++k)
+  {
+    const Eigen::VectorXd x = randomInput(model, gcc.getInputDimension());
+    const Eigen::VectorXd y_gcc = gcc.eval(x), y_clang = clang.eval(x);
+    BOOST_CHECK_SMALL(
+      (y_gcc - y_clang).cwiseAbs().maxCoeff() / (1. + y_gcc.cwiseAbs().maxCoeff()), 1e-12);
+  }
+}
+
 BOOST_AUTO_TEST_SUITE_END()

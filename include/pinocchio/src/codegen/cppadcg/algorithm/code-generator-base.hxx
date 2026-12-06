@@ -113,7 +113,8 @@ namespace pinocchio
     ///
     /// \brief Compiles the generated code into a dynamic library.
     ///
-    /// \param[in] gcc_path Path to the C compiler.
+    /// \param[in] gcc_path Path to the C compiler. GCC and Clang are supported, e.g.
+    ///            "/usr/bin/clang", which often produces faster code for these functions.
     /// \param[in] compile_options Optimization options, replacing the default "-O2" of
     ///            CppADCodeGen. Several options can be given separated by spaces, e.g.
     ///            "-O3 -march=native".
