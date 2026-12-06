@@ -504,7 +504,7 @@ namespace pinocchio
     }
 
     template<typename ConfigVector>
-    PINOCCHIO_DONT_INLINE void
+    PINOCCHIO_JOINT_CALC_ATTRIBUTE void
     calc(JointDataDerived & data, const typename Eigen::PlainObjectBase<ConfigVector> & qs) const
     {
       typedef typename Eigen::Quaternion<typename ConfigVector::Scalar, ConfigVector::Options>
@@ -516,7 +516,7 @@ namespace pinocchio
     }
 
     template<typename ConfigVector>
-    PINOCCHIO_DONT_INLINE void
+    PINOCCHIO_JOINT_CALC_ATTRIBUTE void
     calc(JointDataDerived & data, const typename Eigen::MatrixBase<ConfigVector> & qs) const
     {
       typedef typename Eigen::Quaternion<Scalar, Options> Quaternion;

@@ -43,6 +43,17 @@
 /// This is a compiler hint that can be not respected.
 #define PINOCCHIO_DONT_INLINE EIGEN_DONT_INLINE
 
+/// \brief Function attribute of the joint calc() methods.
+/// By default, calc() can be inlined into the algorithm passes, which avoids a function call per
+/// joint and lets the compiler optimize across the joint update and the surrounding step.
+/// Define PINOCCHIO_JOINT_CALC_DONT_INLINE to force them out-of-line instead (smaller code,
+/// faster compilation).
+#ifdef PINOCCHIO_JOINT_CALC_DONT_INLINE
+  #define PINOCCHIO_JOINT_CALC_ATTRIBUTE PINOCCHIO_DONT_INLINE
+#else
+  #define PINOCCHIO_JOINT_CALC_ATTRIBUTE
+#endif
+
 // This macro can be used to prevent from macro expansion, similarly to EIGEN_NOT_A_MACRO
 #define PINOCCHIO_NOT_A_MACRO
 
