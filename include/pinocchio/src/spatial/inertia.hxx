@@ -767,10 +767,14 @@ namespace pinocchio
     template<typename MotionDerived, typename ForceDerived>
     void __mult__(const MotionDense<MotionDerived> & v, ForceDense<ForceDerived> & f) const
     {
-      f.linear().noalias() = mass() * (v.linear() - lever().cross(v.angular()));
-      Symmetric3::rhsMult(inertia(), v.angular(), f.angular());
-      f.angular() += lever().cross(f.linear());
-      //      f.angular().noalias() = c.cross(f.linear()) + I*v.angular();
+      // f.linear = m (v - c x w), f.angular = I w + c x f.linear.
+      // Computed in local 3-vectors and stored once.
+      const Vector3 lin(mass() * (v.linear() - lever().cross(v.angular())));
+      Vector3 ang;
+      Symmetric3::rhsMult(inertia(), v.angular(), ang);
+      ang += lever().cross(lin);
+      f.linear() = lin;
+      f.angular() = ang;
     }
 
     template<typename MotionDerived>

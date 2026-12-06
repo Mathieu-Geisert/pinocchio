@@ -184,8 +184,11 @@ namespace pinocchio
     template<typename M1, typename M2>
     void motionAction(const MotionDense<M1> & v, ForceDense<M2> & fout) const
     {
-      fout.linear().noalias() = v.angular().cross(linear());
-      fout.angular().noalias() = v.angular().cross(angular()) + v.linear().cross(linear());
+      // Computed in local 3-vectors and stored once (see MotionDense::motionAction).
+      const Vector3 lin(v.angular().cross(linear()));
+      const Vector3 ang(v.angular().cross(angular()) + v.linear().cross(linear()));
+      fout.linear() = lin;
+      fout.angular() = ang;
     }
 
     template<typename M1>
@@ -221,9 +224,10 @@ namespace pinocchio
     template<typename S2, int O2, typename D2>
     void se3Action_impl(const SE3Tpl<S2, O2> & m, ForceDense<D2> & f) const
     {
-      f.linear().noalias() = m.rotation() * linear();
-      f.angular().noalias() = m.rotation() * angular();
-      f.angular() += m.translation().cross(f.linear());
+      const Vector3 lin(m.rotation() * linear());
+      const Vector3 ang(m.rotation() * angular() + m.translation().cross(lin));
+      f.linear() = lin;
+      f.angular() = ang;
     }
 
     template<typename S2, int O2>
@@ -237,9 +241,11 @@ namespace pinocchio
     template<typename S2, int O2, typename D2>
     void se3ActionInverse_impl(const SE3Tpl<S2, O2> & m, ForceDense<D2> & f) const
     {
-      f.linear().noalias() = m.rotation().transpose() * linear();
-      f.angular().noalias() =
-        m.rotation().transpose() * (angular() - m.translation().cross(linear()));
+      const Vector3 tmp(angular() - m.translation().cross(linear()));
+      const Vector3 lin(m.rotation().transpose() * linear());
+      const Vector3 ang(m.rotation().transpose() * tmp);
+      f.linear() = lin;
+      f.angular() = ang;
     }
 
     template<typename S2, int O2>
