@@ -85,8 +85,8 @@ namespace pinocchio
       x.segment(it, ad_model.nv) = a;
       it += ad_model.nv;
 
-      evalFunction(x);
-      res = Base::y;
+      assert(Base::build_forward);
+      Base::evalForwardZero(x.data(), res.data());
     }
 
     using Base::evalJacobian;
@@ -204,8 +204,8 @@ namespace pinocchio
       x.segment(it, ad_model.nv) = tau;
       it += ad_model.nv;
 
-      evalFunction(x);
-      res = Base::y;
+      assert(Base::build_forward);
+      Base::evalForwardZero(x.data(), res.data());
     }
 
     using Base::evalJacobian;
