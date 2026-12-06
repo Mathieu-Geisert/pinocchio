@@ -94,12 +94,30 @@ namespace pinocchio
       return *cgen_ptr;
     }
 
+    ///
+    /// \brief Compiles the generated code into a dynamic library.
+    ///
+    /// \param[in] gcc_path Path to the C compiler.
+    /// \param[in] compile_options Optimization options, replacing the default "-O2" of
+    ///            CppADCodeGen. Several options can be given separated by spaces, e.g.
+    ///            "-O3 -march=native".
+    ///
     void compileLib(
       const std::string & gcc_path = "/usr/bin/gcc", const std::string & compile_options = "-Ofast")
     {
       CppAD::cg::GccCompiler<Scalar> compiler(gcc_path);
       std::vector<std::string> compile_flags = compiler.getCompileFlags();
-      compile_flags[0] = compile_options;
+      std::vector<std::string> options;
+      std::istringstream options_stream(compile_options);
+      for (std::string option; options_stream >> option;)
+        options.push_back(option);
+      if (options.empty())
+        compile_flags.erase(compile_flags.begin());
+      else
+      {
+        compile_flags[0] = options[0];
+        compile_flags.insert(compile_flags.begin() + 1, options.begin() + 1, options.end());
+      }
       compiler.setCompileFlags(compile_flags);
 #ifdef __linux__
       // The generated code calls libm functions (sin, cos, ...). With -ffast-math (implied by the
