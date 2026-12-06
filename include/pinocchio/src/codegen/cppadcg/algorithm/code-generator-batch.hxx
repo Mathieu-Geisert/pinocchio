@@ -157,79 +157,18 @@ namespace pinocchio
     }
 
     ///
-    /// \brief Generates the C source of the batched zero-order forward function of fun.
-    ///
-    /// The generated library then exports:
-    ///   - void <function_name>_forward_zero_batch(const Scalar * in, Scalar * out,
-    ///     unsigned long n_blocks), which evaluates fun on n_blocks blocks of W samples. In a
-    ///     block, input (resp. output) i of the sample (lane) l is stored at in[i * W + l]
-    ///     (resp. out[i * W + l]), and the blocks follow each other.
-    ///   - int <function_name>_forward_zero_batch_width(void), which returns W.
-    ///
-    /// W is the number of Scalar in the widest SIMD register enabled by the compile flags
-    /// (e.g. 4 doubles with -mavx2, 8 with -mavx512f), so that each operation of the generated
-    /// code processes one block at once.
-    ///
-    /// \returns an empty string if the function uses a construct that is not supported in batch
-    ///          (e.g. conditional expressions or atomic functions).
+    /// \brief Writes the C preamble shared by the generated vectorized code: the vector type
+    ///        cgv_t of CGV_W Scalar (the widest SIMD register enabled by the compile flags), its
+    ///        unaligned view cgv_u, cgv_set1, and the cgv_ math functions. On x86-64 with glibc,
+    ///        sin and cos come from libmvec and CGV_HAVE_MVEC is defined.
     ///
     template<typename Scalar>
-    std::string generateForwardZeroBatchSource(
-      CppAD::ADFun<CppAD::cg::CG<Scalar>> & fun, const std::string & function_name)
+    void writeVectorMathPreamble(std::ostream & s)
     {
-      typedef CppAD::cg::CG<Scalar> CGScalar;
       typedef CodeGenBatchScalarTraits<Scalar> Traits;
-
-      CppAD::cg::CodeHandler<Scalar> handler;
-      CppAD::vector<CGScalar> x(fun.Domain());
-      handler.makeVariables(x);
-      CppAD::vector<CGScalar> y = fun.Forward(0, x);
-
-      CppAD::cg::LanguageC<Scalar> lang(Traits::typeName());
-      CppAD::cg::LangCDefaultVariableNameGenerator<Scalar> names;
-      std::ostringstream body_stream;
-      handler.generateCode(body_stream, lang, y, names);
-      // statements only: LanguageC also prints line comments, e.g. before constant outputs
-      std::string body;
-      {
-        const std::string printed = body_stream.str();
-        body.reserve(printed.size());
-        for (std::size_t k = 0; k < printed.size(); ++k)
-        {
-          if (printed.compare(k, 2, "//") == 0)
-          {
-            k = printed.find('\n', k);
-            if (k == std::string::npos)
-              break;
-          }
-          body += printed[k];
-        }
-      }
-
-      std::string batch_body;
-      batch_body.reserve(body.size() + body.size() / 4);
-      for (std::size_t start = 0; start < body.size();)
-      {
-        std::size_t end = body.find(';', start);
-        if (end == std::string::npos)
-        {
-          if (body.find_first_not_of(" \t\n", start) != std::string::npos)
-            return std::string();
-          break;
-        }
-        if (!rewriteBatchStatement(
-              body.substr(start, end - start), Traits::literalSuffix(), batch_body))
-          return std::string();
-        start = end + 1;
-      }
-
       const std::string T = Traits::typeName();
       const std::string sfx = Traits::mathSuffix();
-      const std::size_t n_tmp = std::max<std::size_t>(1, handler.getTemporaryVariableCount());
-      const std::string fun_name = function_name + "_forward_zero_batch";
       const std::string sizeof_T = "sizeof(" + T + ")";
-
-      std::ostringstream s;
 
       // lanes per SIMD register: literals, as they are pasted into libmvec function names
       const std::string w64 = std::to_string(64 / sizeof(Scalar)),
@@ -285,6 +224,7 @@ namespace pinocchio
            "#if defined(__x86_64__) && defined(__GLIBC__) && !defined(CGV_NO_LIBMVEC)\n"
            "#  define CGV_CAT2(a, b, c, d) _ZGV##a##N##b##v_##c##d\n"
            "#  define CGV_CAT(a, b, c, d) CGV_CAT2(a, b, c, d)\n"
+           "#  define CGV_HAVE_MVEC 1\n"
            "#  define CGV_MVEC(fn) CGV_CAT(CGV_MVEC_ISA, CGV_W, fn, "
         << sfx
         << ")\n"
@@ -304,6 +244,98 @@ namespace pinocchio
            {"tan", "asin", "acos", "atan", "sinh", "cosh", "tanh", "exp", "log", "log10", "sqrt",
             "fabs"})
         s << "CGV_LANEWISE(cgv_" << f << ", " << f << sfx << ")\n";
+    }
+
+    ///
+    /// \brief Prints the statements of the zero-order forward function of fun, as printed by
+    ///        CppAD::cg::LanguageC with the default variable names: inputs x[i], outputs y[i]
+    ///        and temporaries v[i], without comments.
+    ///
+    /// \param[out] n_tmp Number of temporaries (size of the v array, at least 1).
+    ///
+    template<typename Scalar>
+    std::string printForwardZeroBody(CppAD::ADFun<CppAD::cg::CG<Scalar>> & fun, std::size_t & n_tmp)
+    {
+      typedef CppAD::cg::CG<Scalar> CGScalar;
+      typedef CodeGenBatchScalarTraits<Scalar> Traits;
+
+      CppAD::cg::CodeHandler<Scalar> handler;
+      CppAD::vector<CGScalar> x(fun.Domain());
+      handler.makeVariables(x);
+      CppAD::vector<CGScalar> y = fun.Forward(0, x);
+
+      CppAD::cg::LanguageC<Scalar> lang(Traits::typeName());
+      CppAD::cg::LangCDefaultVariableNameGenerator<Scalar> names;
+      std::ostringstream body_stream;
+      handler.generateCode(body_stream, lang, y, names);
+      n_tmp = std::max<std::size_t>(1, handler.getTemporaryVariableCount());
+
+      // statements only: LanguageC also prints line comments, e.g. before constant outputs
+      const std::string printed = body_stream.str();
+      std::string body;
+      body.reserve(printed.size());
+      for (std::size_t k = 0; k < printed.size(); ++k)
+      {
+        if (printed.compare(k, 2, "//") == 0)
+        {
+          k = printed.find('\n', k);
+          if (k == std::string::npos)
+            break;
+        }
+        body += printed[k];
+      }
+      return body;
+    }
+
+    ///
+    /// \brief Generates the C source of the batched zero-order forward function of fun.
+    ///
+    /// The generated library then exports:
+    ///   - void <function_name>_forward_zero_batch(const Scalar * in, Scalar * out,
+    ///     unsigned long n_blocks), which evaluates fun on n_blocks blocks of W samples. In a
+    ///     block, input (resp. output) i of the sample (lane) l is stored at in[i * W + l]
+    ///     (resp. out[i * W + l]), and the blocks follow each other.
+    ///   - int <function_name>_forward_zero_batch_width(void), which returns W.
+    ///
+    /// W is the number of Scalar in the widest SIMD register enabled by the compile flags
+    /// (e.g. 4 doubles with -mavx2, 8 with -mavx512f), so that each operation of the generated
+    /// code processes one block at once.
+    ///
+    /// \returns an empty string if the function uses a construct that is not supported in batch
+    ///          (e.g. conditional expressions or atomic functions).
+    ///
+    template<typename Scalar>
+    std::string generateForwardZeroBatchSource(
+      CppAD::ADFun<CppAD::cg::CG<Scalar>> & fun, const std::string & function_name)
+    {
+      typedef CodeGenBatchScalarTraits<Scalar> Traits;
+
+      std::size_t n_tmp = 0;
+      const std::string body = printForwardZeroBody(fun, n_tmp);
+
+      std::string batch_body;
+      batch_body.reserve(body.size() + body.size() / 4);
+      for (std::size_t start = 0; start < body.size();)
+      {
+        std::size_t end = body.find(';', start);
+        if (end == std::string::npos)
+        {
+          if (body.find_first_not_of(" \t\n", start) != std::string::npos)
+            return std::string();
+          break;
+        }
+        if (!rewriteBatchStatement(
+              body.substr(start, end - start), Traits::literalSuffix(), batch_body))
+          return std::string();
+        start = end + 1;
+      }
+
+      const std::string T = Traits::typeName();
+      const std::string fun_name = function_name + "_forward_zero_batch";
+
+      std::ostringstream s;
+
+      writeVectorMathPreamble<Scalar>(s);
       s << "\n"
            "int "
         << fun_name
