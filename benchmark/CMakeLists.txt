@@ -112,6 +112,7 @@ add_pinocchio_benchmark(spatial-operations)
 add_pinocchio_benchmark(timings PARSERS)
 if(BUILD_WITH_CODEGEN_SUPPORT)
     add_pinocchio_benchmark(timings-cg PARSERS CPPADCG)
+    add_pinocchio_benchmark(timings-cg-settings PARSERS CPPADCG)
 endif()
 
 if(BUILD_WITH_OPENMP_SUPPORT)

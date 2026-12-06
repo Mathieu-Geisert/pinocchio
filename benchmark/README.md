@@ -37,6 +37,35 @@ Also, on some benchmarks, we provide the following custom arguments:
 - `--model <urdf_path>`: Use a custom model
 
 
+## Code-generation settings for your robot
+
+`pinocchio-benchmark-timings-cg-settings` (built with code-generation support) measures, for a
+given robot and machine, the code-generation settings that depend on them, and prints the code
+to use. It is not a google benchmark: it takes its own options (see `--help`).
+
+The settings that are best everywhere, such as the local convention of the generated ABA and
+CRBA, are already the defaults. What is measured:
+
+- hoisted trigonometry (`setHoistTrigonometry`), for every function;
+- limb lanes (`setLimbLanes`), for RNEA, ABA and CRBA, when one sample is evaluated at a time;
+- with `--batch <n>`, the batched function (`setBuildBatch`) against one call per sample.
+
+Each variant is checked against the plain generated function before it is timed, and is only
+recommended if it is faster by more than `--threshold` (3% by default). With `--sequence`, the
+functions are also timed one after the other, as in a control loop, and the variants are chosen
+for that sequence: a function timed alone keeps its code in the instruction cache, which can
+favor hoisting.
+
+Run it on the machine that will run the generated code, compiled with the same compiler and
+options, and pin it to a performance core with nothing else running on it, e.g.:
+
+```bash
+./benchmark/pinocchio-benchmark-timings-cg-settings --model robot.urdf --cpu 2 \
+  --algorithms rnea,aba,crba,minv --sequence
+```
+
+The generated libraries are written to `--workdir` (`cg-settings` by default).
+
 ## Parallel benchmarks
 
 On some CPU architectures, all core doesn't have the same power (on I9 we have E-Core and P-Core where E-core are less powerful than P-core).
