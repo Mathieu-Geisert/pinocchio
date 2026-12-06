@@ -54,7 +54,7 @@ namespace pinocchio
           jdata.derived(), jmodel.jointVelocitySelector(model.armature), Ia, parent > 0);
         if (parent > 0)
         {
-          data.Yaba[parent] += impl::internal::SE3actOn<Scalar>::run(data.liMi[joint_i], Ia);
+          impl::internal::SE3actOn<Scalar>::addTo(data.liMi[joint_i], Ia, data.Yaba[parent]);
         }
       }
 

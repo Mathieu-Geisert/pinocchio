@@ -19,60 +19,74 @@ namespace pinocchio
     namespace internal
     {
 
+      ///
+      /// \brief Expresses a symmetric 6x6 spatial inertia-like matrix I (force = I * motion),
+      ///        given in the frame of M, in the parent frame: X^* I X^{-1}, with X the motion
+      ///        action matrix of M.
+      ///
+      /// With I = [A B; B^T D] and P = [t]_x, the result is [A' C; C^T D'] with
+      /// A' = R A R^T, C = R B R^T - A' P and D' = R D R^T + P C - (R B R^T)^T P.
+      /// The blocks are computed in local 3x3 matrices.
+      ///
       template<typename Scalar>
       struct SE3actOn
       {
+        template<int Options, typename Matrix6Type, typename Matrix3>
+        static void computeBlocks(
+          const SE3Tpl<Scalar, Options> & M,
+          const Eigen::MatrixBase<Matrix6Type> & I,
+          Matrix3 & A,
+          Matrix3 & C,
+          Matrix3 & D)
+        {
+          const Matrix3 & R = M.rotation();
+          Matrix3 P, B, tmp;
+          skew(M.translation(), P);
+
+          tmp.noalias() = R * I.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR);
+          A.noalias() = tmp * R.transpose();
+          tmp.noalias() = R * I.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR);
+          B.noalias() = tmp * R.transpose();
+          tmp.noalias() = R * I.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR);
+          D.noalias() = tmp * R.transpose();
+
+          C = B;
+          C.noalias() -= A * P;
+          D.noalias() += P * C;
+          D.noalias() -= B.transpose() * P;
+        }
+
         template<int Options, typename Matrix6Type>
         static typename PINOCCHIO_EIGEN_PLAIN_TYPE(Matrix6Type)
           run(const SE3Tpl<Scalar, Options> & M, const Eigen::MatrixBase<Matrix6Type> & I)
         {
-          typedef SE3Tpl<Scalar, Options> SE3;
-          typedef typename SE3::Matrix3 Matrix3;
-          typedef typename SE3::Vector3 Vector3;
-
-          typedef const Eigen::Block<Matrix6Type, 3, 3> constBlock3;
-
+          typedef typename SE3Tpl<Scalar, Options>::Matrix3 Matrix3;
           typedef typename PINOCCHIO_EIGEN_PLAIN_TYPE(Matrix6Type) ReturnType;
-          typedef Eigen::Block<ReturnType, 3, 3> Block3;
-
-          Matrix6Type & I_ = PINOCCHIO_EIGEN_CONST_CAST(Matrix6Type, I);
-          const constBlock3 & Ai = I_.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR);
-          const constBlock3 & Bi = I_.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR);
-          const constBlock3 & Di = I_.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR);
-
-          const Matrix3 & R = M.rotation();
-          const Vector3 & t = M.translation();
-
+          Matrix3 A, C, D;
+          computeBlocks(M, I, A, C, D);
           ReturnType res;
-          Block3 Ao = res.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR);
-          Block3 Bo = res.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR);
-          Block3 Co = res.template block<3, 3>(Inertia::ANGULAR, Inertia::LINEAR);
-          Block3 Do = res.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR);
-
-          Do.noalias() = R * Ai; // tmp variable
-          Ao.noalias() = Do * R.transpose();
-
-          Do.noalias() = R * Bi; // tmp variable
-          Bo.noalias() = Do * R.transpose();
-
-          Co.noalias() = R * Di; // tmp variable
-          Do.noalias() = Co * R.transpose();
-
-          Do.row(0) += t.cross(Bo.col(0));
-          Do.row(1) += t.cross(Bo.col(1));
-          Do.row(2) += t.cross(Bo.col(2));
-
-          Co.col(0) = t.cross(Ao.col(0));
-          Co.col(1) = t.cross(Ao.col(1));
-          Co.col(2) = t.cross(Ao.col(2));
-          Co += Bo.transpose();
-
-          Bo = Co.transpose();
-          Do.col(0) += t.cross(Bo.col(0));
-          Do.col(1) += t.cross(Bo.col(1));
-          Do.col(2) += t.cross(Bo.col(2));
-
+          res.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR) = A;
+          res.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR) = C;
+          res.template block<3, 3>(Inertia::ANGULAR, Inertia::LINEAR) = C.transpose();
+          res.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR) = D;
           return res;
+        }
+
+        /// \brief res += run(M, I), without a 6x6 temporary.
+        template<int Options, typename Matrix6Type, typename Matrix6Out>
+        static void addTo(
+          const SE3Tpl<Scalar, Options> & M,
+          const Eigen::MatrixBase<Matrix6Type> & I,
+          const Eigen::MatrixBase<Matrix6Out> & res_)
+        {
+          typedef typename SE3Tpl<Scalar, Options>::Matrix3 Matrix3;
+          Matrix6Out & res = res_.const_cast_derived();
+          Matrix3 A, C, D;
+          computeBlocks(M, I, A, C, D);
+          res.template block<3, 3>(Inertia::LINEAR, Inertia::LINEAR) += A;
+          res.template block<3, 3>(Inertia::LINEAR, Inertia::ANGULAR) += C;
+          res.template block<3, 3>(Inertia::ANGULAR, Inertia::LINEAR) += C.transpose();
+          res.template block<3, 3>(Inertia::ANGULAR, Inertia::ANGULAR) += D;
         }
       };
     } // namespace internal
@@ -407,7 +421,7 @@ namespace pinocchio
           data.a[i].linear().noalias() =
             data.liMi[i].rotation().transpose() * model.gravity.linear();
 
-        data.Yaba[i] = model.inertias[i].matrix();
+        model.inertias[i].matrix(data.Yaba[i]);
         data.h[i] = model.inertias[i] * data.v[i];
         data.f[i] = data.v[i].cross(data.h[i]); // -f_ext
       }
@@ -447,7 +461,7 @@ namespace pinocchio
           Force & pa = data.f[i];
           pa.toVector().noalias() +=
             Ia * data.a_gf[i].toVector() + jdata.UDinv() * jmodel.jointVelocitySelector(data.u);
-          data.Yaba[parent] += internal::SE3actOn<Scalar>::run(data.liMi[i], Ia);
+          internal::SE3actOn<Scalar>::addTo(data.liMi[i], Ia, data.Yaba[parent]);
           data.f[parent] += data.liMi[i].act(pa);
         }
       }

@@ -131,7 +131,7 @@ namespace pinocchio
 
       data.a_bias[i] = jdata.c() + (data.v[i] ^ jdata.v());
 
-      data.Yaba[i] = model.inertias[i].matrix();
+      model.inertias[i].matrix(data.Yaba[i]);
       data.h[i] = model.inertias[i] * data.v[i];
       data.f[i] = data.v[i].cross(data.h[i]);
     }
@@ -176,7 +176,7 @@ namespace pinocchio
       {
         pa.toVector().noalias() +=
           Ia * data.a_bias[i].toVector() + jdata.UDinv() * jmodel.jointVelocitySelector(data.u);
-        data.Yaba[parent] += impl::internal::SE3actOn<Scalar>::run(data.liMi[i], Ia);
+        impl::internal::SE3actOn<Scalar>::addTo(data.liMi[i], Ia, data.Yaba[parent]);
         data.f[parent] += data.liMi[i].act(pa);
       }
     }
@@ -221,7 +221,7 @@ namespace pinocchio
       {
         pa.toVector() +=
           Ia * data.a_bias[i].toVector() + jdata.UDinv() * jmodel.jointVelocitySelector(data.u);
-        data.Yaba[parent] += impl::internal::SE3actOn<Scalar>::run(data.liMi[i], Ia);
+        impl::internal::SE3actOn<Scalar>::addTo(data.liMi[i], Ia, data.Yaba[parent]);
         data.f[parent] += data.liMi[i].act(pa);
       }
 
