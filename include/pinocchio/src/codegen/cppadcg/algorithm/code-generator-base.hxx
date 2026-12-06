@@ -101,6 +101,18 @@ namespace pinocchio
       std::vector<std::string> compile_flags = compiler.getCompileFlags();
       compile_flags[0] = compile_options;
       compiler.setCompileFlags(compile_flags);
+#ifdef __linux__
+      // The generated code calls libm functions (sin, cos, ...). With -ffast-math (implied by the
+      // default -Ofast), GCC may also replace them by their vector variants from libmvec.
+      // CppADCodeGen passes linker flags before the object files, where --as-needed (the default
+      // on several distributions) would drop these libraries, hence --no-as-needed. Without
+      // them, loading the library fails with undefined symbols such as _ZGVbN2v_cos.
+      compiler.addLinkFlag("--no-as-needed");
+  #if defined(__GLIBC__) && defined(__x86_64__)
+      compiler.addLinkFlag("-lmvec");
+  #endif
+      compiler.addLinkFlag("-lm");
+#endif
       dynamicLibManager_ptr->createDynamicLibrary(compiler, false);
     }
 
